@@ -1,5 +1,5 @@
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import trunc
 
 from dynamics_helper_functions import *
@@ -83,9 +83,27 @@ def LLA_to_PEF(lat_lon_alt):
     y = (N_lat + alt)*np.cos(lat)*np.sin(lon)
     z = ((1-e_squared)*N_lat+alt)*np.sin(lat)
     coords = np.vstack((x,y,z)).T.squeeze()
-    print(coords.dtype)
     return coords
 
+def JD_to_datetime(jd: float) -> datetime:
+    """Convert Julian Date to UTC datetime."""
+    return datetime(2000, 1, 1, 12, 0, 0) + timedelta(days=float(jd - 2451545.0))
+
+
+def PEF_to_LLA(position: np.ndarray):
+    """Convert PEF/ECEF Cartesian position (m) to WGS-84 geodetic (lat_rad, lon_rad, alt_m)."""
+    x, y, z = position[0], position[1], position[2]
+    lon = np.arctan2(y, x)
+    p = np.hypot(x, y)
+    b = a * np.sqrt(1.0 - e_squared)
+    ep_sq = (a**2 - b**2) / b**2
+    theta = np.arctan2(z * a, p * b)
+    lat = np.arctan2(
+        z + ep_sq * b * np.sin(theta) ** 3,
+        p - e_squared * a * np.cos(theta) ** 3,
+    )
+    alt = p / np.cos(lat) - N(lat)
+    return lat, lon, alt
 
 def initialise_state(state_init):
     if state_init["format"] == "Kepler":
@@ -114,7 +132,7 @@ def initialise_state(state_init):
                                       [-n1, n2]]),
                             np.array([np.sin(ta), e + np.cos(ta)]))
         return pos, vel
-    elif state_init["format"] == "ECI" or "PEF":
+    elif state_init["format"] in ("ECI", "PEF"):
         if state_init["format"] == "ECI":
             ECI_state = np.array(state_init["cartesian_state"])*1000 # Change km to m units
         else:
@@ -146,5 +164,3 @@ def initialise_rotational_state(state_init, r, v):
     inertial_to_body_quat = CTM_to_quat(R_ECI_to_body)
     omega_ib_b = np.deg2rad(np.array(state_init["rotation_rates"]))
     return inertial_to_body_quat, omega_ib_b
-
-

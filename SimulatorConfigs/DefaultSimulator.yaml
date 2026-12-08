@@ -2,17 +2,38 @@
 # This file specifies the default simulator settings
 simulator_id: default
 simulator_settings:
-  timestep: 10 # s
-  runtime: 10000  # s
-  impact_type: elastic # elastic transfers more momentum, factor 2 of inelastic
-  atmospheric_density: 7.7e-16  # g/cm^3
+  timestep: 5 # s
+  runtime: 45000  # s
+  impact_type: "inelastic"   # 1 or "inelastic" (vs. 2 or "elastic")
+  sigma_n: 0.9               # Normal momentum accommodation coefficient [0..1]
+  sigma_t: 0.9               # Tangential momentum accommodation coefficient [0..1]
+  v_re: 450.0                # Diffuse thermal re-emission speed (m/s)
+  speed_ratio: 6.0           # Optional thermal spread (omit or null for parallel beam)
+  secondary_bounce: true     # Optional 2nd bounce on flared rear panels
+  atmosphere: "nrlmsise00"     # Options: "constant", "exponential", or "nrlmsise00"
+  solar_activity: "high"        # Options: "low", "medium", or "high"
+  drag_on_orbit: false         # Set true to bypass fixed-altitude cache and query live altitude as orbit decays
+  atmospheric_density: 7.7e-13 # Used only when atmosphere is "constant" or as rho_ref for "exponential"
+  scale_height: 63000.0        # Scale height in meters (used when atmosphere is "exponential")
   particle_number: 300
+  use_srp: true
+  srp_cs: 0.2
+  srp_cd: 0.2
+  hysteresis_model: "flatley"     # "tanh" or "flatley"
+  hysteresis_rods:
+    volume_m3: 1.0e-8           # ~1 mm dia x 12 cm HyMu-80 rod
+    Hc: 1.59
+    Br: 0.35
+    Bs: 0.73
+  speed_ratio: 6.0                # finite Maxwellian thermal spread (S = V / c_mp)
+  secondary_bounce: true          # 2nd bounce on concave tail geometry
+  
 state:
   format: Kepler  # Specify initial position representation: ECI, PEF, Kepler
   date: 05-12-2025  # Julian date, taken at 12:00 UTC
   kepler_state: # minimal Kepler elements: orbital altitude (km), inclination (deg), and true anomaly (deg) with the other states auto-set
     - 500
-    - 40
+    - 97
     - -20
   cartesian_state: # Initial position/velocity specification in x,y,z [km(/s)]
     - 6463.33458365453

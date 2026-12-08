@@ -1,6 +1,7 @@
 import matplotlib.pyplot as plt
 from dynamics_helper_functions import *
 from mpl_toolkits.mplot3d import Axes3D
+from matplotlib.lines import Line2D
 from matplotlib.animation import FuncAnimation
 import numpy as np
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
@@ -97,8 +98,8 @@ def animate_rotations(sat, state: np.ndarray, spf: int = 10):
     """
     time = state[:, 0]
     steps_per_second = int(spf/(time[1] - time[0]))
-    rotations = quat_to_CTM(state[:, 1:5])  # shape: (N, 3, 3)
-    incoming_flow = -state[:, 11:14]
+    rotations = quat_to_CTM(state[:, 1:5])  # body -> ECI, shape: (N, 3, 3)
+    incoming_flow_body = state[:, 14:17]    # air velocity rel. to sat, body frame
     fig = plt.figure()
     ax = fig.add_subplot(111, projection='3d')
     ax.set_xlim([-1, .5])
@@ -125,12 +126,12 @@ def animate_rotations(sat, state: np.ndarray, spf: int = 10):
             panel_collection = Poly3DCollection(vertices, facecolors='skyblue', edgecolors='k', linewidths=.5,
                                                 alpha=0.3)
             ax.add_collection3d(panel_collection)
-        particle_vec = incoming_flow[frame]
-        ax.quiver(*(-particle_vec)/np.linalg.norm(particle_vec),
-                  *particle_vec/np.linalg.norm(particle_vec)/2,
-                  color='black',label='Incoming flow')
         ax.set_title(f"Time: {time[frame]:.2f}s")
         ax.legend()
+        particle_vec = R @ incoming_flow_body[frame]
+        particle_unit = particle_vec / np.linalg.norm(particle_vec)
+        ax.quiver(*(-particle_unit), *(particle_unit / 2),
+                  color='black', label='Incoming flow')
 
     ani = FuncAnimation(fig, update, frames=int(len(time)/sample), interval=50)
     plt.show()
@@ -408,3 +409,54 @@ def visualise_3d(sim: PassiveStabilization,
     visualise(sim.sat,show_velocity_vector=False, impacts=None, show_shadow_axis_system=False,
                        p_at_impact_vectors=p_at_impacts, points_in_projection=points_in_projection)
     plt.show()
+ 
+ 
+def plot_flow_angles(state: np.ndarray):
+    """Plot angle of attack (alpha), sideslip (beta), and total flow angle relative to body +x."""
+    time = state[:, 0]
+    flow_b = state[:, 14:17]
+    v_in = -flow_b
+    alpha = np.rad2deg(np.arctan2(v_in[:, 2], v_in[:, 0]))
+    beta = np.rad2deg(np.arctan2(v_in[:, 1], np.hypot(v_in[:, 0], v_in[:, 2])))
+    total = np.rad2deg(np.arccos(np.clip(v_in[:, 0] / np.linalg.norm(v_in, axis=1), -1.0, 1.0)))
+
+    plt.figure()
+    plt.plot(time, alpha, label=r'$\alpha$ (pitch wrt flow)')
+    plt.plot(time, beta, '--', label=r'$\beta$ (yaw wrt flow)')
+    plt.plot(time, total, ':', label='Total angle wrt flow')
+    plt.xlabel('Time (s)')
+    plt.ylabel('Angle (deg)')
+    plt.title('Body +x Alignment Relative to Incoming Flow')
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+
+
+def plot_attitude_lvlh(state: np.ndarray):
+    """Plot Euler angles (Roll, Pitch, Yaw) of body frame relative to LVLH."""
+    time = state[:, 0]
+    R_eci_to_body = quat_to_CTM(state[:, 1:5])  # body -> ECI
+    r = state[:, 8:11]
+    v = state[:, 11:14]
+
+    eul_lvlh = np.zeros((len(time), 3))
+    for i in range(len(time)):
+        pos = r[i] / np.linalg.norm(r[i])
+        vel = v[i] / np.linalg.norm(v[i])
+        x = np.cross(np.cross(pos, vel), pos)
+        x /= np.linalg.norm(x)
+        y = np.cross(pos, vel)
+        y /= np.linalg.norm(y)
+        z = pos
+        R_eci_to_lvlh = np.vstack([x, y, z]).T
+        R_lvlh_to_body = R_eci_to_lvlh.T @ R_eci_to_body[i]
+        eul_lvlh[i] = np.rad2deg(quat_to_eul(CTM_to_quat(R_lvlh_to_body)))
+
+    plt.figure()
+    plt.plot(time, eul_lvlh[:, 0], label='Roll (LVLH)')
+    plt.plot(time, eul_lvlh[:, 1], '-.', label='Pitch (LVLH)')
+    plt.plot(time, eul_lvlh[:, 2], '--', label='Yaw (LVLH)')
+    plt.xlabel('Time (s)')
+    plt.ylabel('Euler Angle (deg)')
+    plt.title('Attitude Relative to LVLH')
+    plt.grid(True, alpha=0.3)
+    plt.legend()  

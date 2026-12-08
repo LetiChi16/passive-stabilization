@@ -8,6 +8,8 @@ a = 6378137
 f_inverse = 298.257223563
 e_squared = 6.69437999014e-3
 GM = 3.986004418e14
+RE = 6378137.0               
+J2 = 1.08262668e-3 #earth
 
 
 def quat_multiply(p, q):
@@ -40,23 +42,25 @@ def eul_to_quat(euler_angles: np.ndarray) -> np.ndarray:
     q2 = np.cos(phi/2)*np.sin(theta/2)*np.cos(psi/2) + np.sin(phi/2)*np.cos(theta/2)*np.sin(psi/2)
     q3 = np.cos(phi/2)*np.cos(theta/2)*np.sin(psi/2) - np.sin(phi/2)*np.sin(theta/2)*np.cos(psi/2)
     q = np.array([q0, q1, q2, q3])
-    q *= np.sign(q[0])
+    # Protect against np.sign(0) issues as mentioned in the code walkthrough
+    if q[0] != 0:
+        q *= np.sign(q[0])
     return q
 
-def q_update(q, omega_ib_b,dt):
+def q_update(q, omega_ib_b, dt):
     theta = omega_ib_b*dt
-    # n_theta = np.linalg.norm(theta)  # If the rotation rate is too large, the small angle approximation does not hold
+    n_theta = np.linalg.norm(theta)
     dq = np.zeros(4)
-    # if n_theta > 5E-3:
-    #     dq[0] = np.cos(n_theta/2)
-    #     dq[1:4] = theta.T/n_theta * np.sin(n_theta/2)
-    #     q_out = quat_multiply(q, dq)
-    #     return q_out
-    # else:
-    dq[0] = 1
-    dq[1:4] = 0.5*theta
-    q_out = quat_multiply(q,dq)
-    return q_out / np.linalg.norm(q_out)
+    if n_theta > 5E-3:
+        dq[0] = np.cos(n_theta/2)
+        dq[1:4] = theta.T/n_theta * np.sin(n_theta/2)
+        q_out = quat_multiply(q, dq)
+        return q_out
+    else:
+        dq[0] = 1
+        dq[1:4] = 0.5*theta
+        q_out = quat_multiply(q, dq)
+        return q_out / np.linalg.norm(q_out)
 
 def quat_to_CTM(quaternion):
     # print(quaternion.shape)
@@ -66,7 +70,7 @@ def quat_to_CTM(quaternion):
                       [2 * (q1 * q2 + q0 * q3), q0 ** 2 - q1 ** 2 + q2 ** 2 - q3 ** 2, 2 * (q2 * q3 - q0 * q1)],
                       [2 * (q1 * q3 - q2 * q0), 2 * (q2 * q3 + q1 * q0), q0 ** 2 - q1 ** 2 - q2 ** 2 + q3 ** 2],
                       ])
-        C = np.rollaxis(C,2,0)
+        C = np.rollaxis(C, 2, 0)
         return C
     else: # Single quaternion: shape (4,)
         q0, q1, q2, q3 = quaternion[0], quaternion[1], quaternion[2], quaternion[3]
@@ -76,64 +80,50 @@ def quat_to_CTM(quaternion):
                       ])
         return C
 
-
-def CTM_to_quat(C):
-    """
-    :param C:
-    :return:
-    """
-    r11, r12, r13 = C[0,:]
-    r21, r22, r23 = C[1,:]
-    r31, r32, r33 = C[2,:]
-    q0 = 0.5 * np.sqrt(1 + r11 + r22 + r33)
-    q1 = 0.5 * np.sqrt(1 + r11 - r22 - r33) * np.sign(r32 - r23)
-    q2 = 0.5 * np.sqrt(1 - r11 + r22 - r33) * np.sign(r13 - r31)
-    q3 = 0.5 * np.sqrt(1 - r11 - r22 + r33) * np.sign(r21 - r12)
-    q = np.array([q0, q1, q2, q3])
-    q *= np.sign(q[0])
-    return q
-
-
 def skew_symmetric(v):
     return np.array([[0, -v[2], v[1]],
                      [v[2], 0, -v[0]],
                      [-v[1], v[0], 0]])
 
-def gravitation_acceleration_ECI(state):
-    r = state[:3]
-    return -GM / np.linalg.norm(r)**3*r
+def gravitation_acceleration_ECI(r, use_j2=True):
+    rn = np.linalg.norm(r)
+    acc = -GM / rn**3 * r
+    if use_j2:
+        z2 = (r[2] / rn) ** 2
+        k = 1.5 * J2 * GM * RE**2 / rn**5
+        acc = acc + k * np.array([r[0]*(5*z2-1), r[1]*(5*z2-1), r[2]*(5*z2-3)])
+    return acc
 
+def CTM_to_quat(C):
+    """
+    Converts a 3x3 Direction Cosine Matrix (CTM) to a scalar-first quaternion [q0, q1, q2, q3].
+    Uses Shepperd's method for robustness.
+    """
+    r11, r12, r13 = C[0, :]
+    r21, r22, r23 = C[1, :]
+    r31, r32, r33 = C[2, :]
 
-# def CTM_to_quat(C):
-#     """
-#
-#     :param C:
-#     :return:
-#     """
-#
-#     r11, r12, r13 = C[0,:]
-#     # r12 = C[0,1]
-#     # r13 = C[0,2]
-#     r21, r22, r23 = C[1,:]
-#     # r22 = C[1,1]
-#     # r23 = C[1,2]
-#     r31, r32, r33 = C[2,:]
-#     # r32 = C[2,1]
-#     # r33 = C[2,2]
-#     q0 = (
-#         0.5*np.sqrt(1 + r11 + r22 + r33) if r11 + r22 + r33 > 0 else
-#         0.5*np.sqrt(((r32 - r23)**2 + (r13 - r31)**2 + (r21 - r12)**2)/(3 - r11 - r22 - r33))
-#     )
-#     q1 = (
-#         0.5 * np.sqrt(1 + r11 - r22 - r33) if r11 - r22 - r33 > 0 else
-#         0.5 * np.sqrt(((r32 - r23)**2 + (r12 + r21)**2 + (r31 + r13)**2)/(3 - r11 + r22 + r33))
-#     )
-#     q2 = (
-#         0.5 * np.sqrt(1 - r11 + r22 - r33) if -r11 + r22 - r33 > 0 else
-#         0.5 * np.sqrt(((r13 - r31)**2 + (r12 + r21)**2 + (r23 + r32)**2)/(3 + r11 - r22 + r33))
-#     )
-#     q3 = (
-#         0.5 * np.sqrt(1 - r11 - r22 + r33) if -r11 - r22 + r33 > 0 else
-#         0.5 * np.sqrt(((r21 - r12)**2 + (r21 + r12)**2 + (r32 + r23)**2)/(3 + r11 + r22 - r33))
-#     )
-#     return np.array([q0, q1, q2, q3])
+    q0 = (
+        0.5 * np.sqrt(1 + r11 + r22 + r33) if r11 + r22 + r33 > 0 else
+        0.5 * np.sqrt(((r32 - r23)**2 + (r13 - r31)**2 + (r21 - r12)**2) / (3 - r11 - r22 - r33))
+    )
+    
+    q1_mag = (
+        0.5 * np.sqrt(1 + r11 - r22 - r33) if r11 - r22 - r33 > 0 else
+        0.5 * np.sqrt(((r32 - r23)**2 + (r12 + r21)**2 + (r31 + r13)**2) / (3 - r11 + r22 + r33))
+    )
+    q1 = np.copysign(q1_mag, r32 - r23)
+
+    q2_mag = (
+        0.5 * np.sqrt(1 - r11 + r22 - r33) if -r11 + r22 - r33 > 0 else
+        0.5 * np.sqrt(((r13 - r31)**2 + (r12 + r21)**2 + (r23 + r32)**2) / (3 + r11 - r22 + r33))
+    )
+    q2 = np.copysign(q2_mag, r13 - r31)
+
+    q3_mag = (
+        0.5 * np.sqrt(1 - r11 - r22 + r33) if -r11 - r22 + r33 > 0 else
+        0.5 * np.sqrt(((r21 - r12)**2 + (r31 + r13)**2 + (r32 + r23)**2) / (3 + r11 + r22 - r33))
+    )
+    q3 = np.copysign(q3_mag, r21 - r12)
+
+    return np.array([q0, q1, q2, q3])

@@ -14,7 +14,8 @@ geometric_properties:
     - 20
     - 20
   mass: 0.6 # kg
-  inertia: None # If not filled out, estimated with tool
+
+  inertia: null # If not filled out, estimated with tool
 #    - - 0.1
 #      - 0
 #      - 0

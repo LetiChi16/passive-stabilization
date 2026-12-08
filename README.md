@@ -25,3 +25,10 @@ More information on the [Wiki](https://github.com/iGGnite/passive-stabilization/
 - [ ] Add ability to implement control systems, e.g.
   - [ ] Control system manipulating angles of individual panels, like airbrakes
   - [ ] Active attitude control (reaction wheels)
+
+
+  Comenzi:
+  Remove-Item .\tables\*.npz -ErrorAction SilentlyContinue
+  python run_framework.py --sat DefaultSat --panel-angle 30 --alt 360 --inc 51.6 --solar low --n-mc 100
+  Start-Process (Get-ChildItem results\*.xlsx | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+  python visualize_mission_3d.py --alt 360 --alpha0 10.0 --tumble-rate 0.05 --orbits 8.0 --solar low
